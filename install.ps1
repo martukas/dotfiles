@@ -143,10 +143,10 @@ if ($confirmation -eq 'y') {
 
     Push-Location superpack
     uv sync
-    # Elevated on purpose: most winget entries are machine-scope installers that need admin.
-    # Until superpack can elevate per package, the whole TUI runs elevated.
+    # Runs as the user. superpack raises the entries marked "elevate" in the manifest itself,
+    # so nothing it installs into this profile ends up owned by Administrators.
     # Start-Process keeps the .NET working directory, which Push-Location does not change
-    Start-Process pwsh -Verb RunAs -WindowStyle Maximized -WorkingDirectory $PWD -ArgumentList `
+    Start-Process pwsh -WindowStyle Maximized -WorkingDirectory $PWD -ArgumentList `
         "-Command & {uv run python .\superpack\superpack.py ..\windows\packages.yml}"
     Pop-Location
 
