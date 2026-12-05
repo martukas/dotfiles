@@ -4,11 +4,23 @@
 #    Write-Error "This script only supports Windows" -ErrorAction Stop
 #}
 
-$user = [System.Security.Principal.WindowsIdentity]::GetCurrent()
-$principal = New-Object System.Security.Principal.WindowsPrincipal($user)
-if (-not($principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)))
-{
-    Write-Error "Please run this script as an administrator" -ErrorAction Stop
+# This script must NOT run elevated. Nearly everything it installs lives in the user profile
+# (pipx and its tools, the pre-commit cache, dotbot's symlinks), and files an elevated process
+# creates there can end up owned by Administrators, locking the user out of their own tools.
+# The few steps that genuinely need admin request elevation themselves.
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+$isElevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($isElevated -and -not $env:DOTFILES_ALLOW_ELEVATED) {
+    Write-Error @"
+Run this from a NORMAL (unelevated) terminal.
+
+An elevated run gives Administrator ownership to files under your own profile, and your own
+commands then fail on them. The steps that need admin (Developer Mode, the NumLock default,
+machine-scope winget packages) ask for elevation on their own.
+
+Set DOTFILES_ALLOW_ELEVATED=1 to override.
+"@ -ErrorAction Stop
 }
 
 $found = [bool] (Get-Command -ErrorAction Ignore -Type Application pwsh)
@@ -27,15 +39,81 @@ $DOTBOT_DIR = "dotbot"
 $DOTBOT_BIN = "bin/dotbot"
 $BASEDIR = $PSScriptRoot
 
+# dotbot links with os.symlink, which on Windows needs either elevation or Developer Mode.
+# Developer Mode is one HKLM value; set through the registry it does not start the Device
+# Portal or SSH broker that the Settings toggle installs. Verified on Windows 11 Home:
+# unelevated symlink creation begins working immediately, with no sign-out.
+$APPMODEL_KEY = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+$APPMODEL_VALUE = 'AllowDevelopmentWithoutDevLicense'
+
+function TestDeveloperMode() {
+    try {
+        $v = Get-ItemProperty -Path $APPMODEL_KEY -Name $APPMODEL_VALUE -ErrorAction Stop
+        return $v.$APPMODEL_VALUE -eq 1
+    } catch {
+        return $false
+    }
+}
+
+function EnsureDeveloperMode() {
+    if (TestDeveloperMode) {
+        Write-Output "Developer Mode already on; dotbot can create symlinks unelevated"
+        return
+    }
+    Write-Output "Developer Mode is off, so dotbot cannot create symlinks as a normal user."
+    Write-Output "Requesting elevation for a single registry write (expect a UAC prompt)."
+    $regArgs = @(
+        'add', 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock',
+        '/t', 'REG_DWORD', '/f', '/v', $APPMODEL_VALUE, '/d', '1'
+    )
+    # Declining the UAC prompt makes Start-Process throw rather than return an exit code,
+    # so catch that and say what to do about it.
+    try {
+        $proc = Start-Process -FilePath reg.exe -ArgumentList $regArgs -Verb RunAs -Wait `
+            -PassThru -ErrorAction Stop
+    } catch {
+        Write-Error @"
+Elevation was declined or failed, so Developer Mode is still off.
+
+dotbot cannot create symlinks without it, so there is no point continuing. Either re-run this
+script and accept the prompt, or set the value once yourself from an elevated shell:
+
+  reg add "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+
+Underlying error: $($_.Exception.Message)
+"@ -ErrorAction Stop
+    }
+    if ($proc.ExitCode -ne 0) {
+        Write-Error "reg.exe exited $($proc.ExitCode); Developer Mode not enabled" -ErrorAction Stop
+    }
+    if (-not (TestDeveloperMode)) {
+        Write-Error "Developer Mode still reads as off after the registry write" -ErrorAction Stop
+    }
+    Write-Output "Developer Mode enabled"
+}
+
+# Idempotent pipx installs, mirroring pipx_ensure in install.sh. Invoked as `python -m pipx`
+# so it does not depend on this session having picked up the user scripts directory.
+function PipxEnsure() {
+    param([string]$Package)
+
+    $installed = @(python -m pipx list --short 2>$null | ForEach-Object { ($_ -split '\s+')[0] })
+    if ($installed -contains $Package) {
+        python -m pipx upgrade $Package
+    } else {
+        python -m pipx install $Package
+    }
+}
+
+# pipx drops its apps here; make them resolvable in this session (mirrors install.sh)
+$env:Path = "$HOME\.local\bin;$env:Path"
+
 Set-Location $BASEDIR
 
-git -C $DOTBOT_DIR submodule sync --quiet --recursive
-git submodule update --init --recursive $DOTBOT_DIR
-git submodule update --init --recursive superpack
-git submodule update --init --recursive private
-git submodule update --init --recursive common/bash/plugins/dircolors-solarized
+EnsureDeveloperMode
 
-git submodule update
+git submodule sync --quiet --recursive
+git submodule update --init --recursive
 
 $confirmation = Read-Host "Do you want to run one-time installation scripts?"
 if ($confirmation -eq 'y') {
@@ -43,14 +121,33 @@ if ($confirmation -eq 'y') {
     .\windows\packages.ps1 default-modules
     .\windows\packages.ps1 windows-defaults
 
-    # Need pip and pipenv for what comes next
+    # Need pip and pipx for what comes next; pipx then owns the tools themselves
     python -m pip install --upgrade pip
-    python -m pip install --upgrade pipenv pre-commit
+    python -m pip install --user --upgrade pipx
+    python -m pipx ensurepath
+    PipxEnsure poetry
+    PipxEnsure pre-commit
+    PipxEnsure uv
+    pre-commit install
+
+    # pipx creates its log directory owner-only (util.open_owner_only), so on an elevated run
+    # the owner lands as Administrators and the user's own pipx commands then die with
+    # PermissionError writing a log. Unelevated this cannot happen, so only clean up when the
+    # elevation override was used. pipx recreates the directory, correctly owned, on next use.
+    if ($isElevated) {
+        $pipxLogs = Join-Path $env:LOCALAPPDATA 'pipx' 'pipx' 'Logs'
+        if (Test-Path $pipxLogs) {
+            Remove-Item -Recurse -Force $pipxLogs -ErrorAction SilentlyContinue
+        }
+    }
 
     Push-Location superpack
-    pipenv install
-    Start-Process pwsh -WindowStyle Maximized -ArgumentList `
-        "-Command & {pipenv run python .\superpack\superpack.py ..\windows\packages.yml}"
+    uv sync
+    # Elevated on purpose: most winget entries are machine-scope installers that need admin.
+    # Until superpack can elevate per package, the whole TUI runs elevated.
+    # Start-Process keeps the .NET working directory, which Push-Location does not change
+    Start-Process pwsh -Verb RunAs -WindowStyle Maximized -WorkingDirectory $PWD -ArgumentList `
+        "-Command & {uv run python .\superpack\superpack.py ..\windows\packages.yml}"
     Pop-Location
 
     Write-Output 'Press any key to continue with dotbot config...';

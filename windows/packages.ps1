@@ -55,10 +55,32 @@ function DefaultFileExplorerSettings() {
 }
 
 function NumLockOnStartup() {
-    Write-Output "NumLock on at startup"
-    Set-Itemproperty -path 'registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard' `
-      -Name 'InitialKeyboardIndicators' -value 2147483650
-    # could also be =2 on some systems
+    # HKEY_USERS\.DEFAULT is outside the user's own hive, so this is the one default that needs
+    # admin. Check first and elevate only when the value really differs, so a re-run on an
+    # already-configured machine prompts for nothing.
+    $path = 'registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard'
+    $wanted = '2147483650'   # stored as REG_SZ; could also be 2 on some systems
+    $current = $null
+    try {
+        $current = (Get-ItemProperty -Path $path -Name 'InitialKeyboardIndicators' `
+            -ErrorAction Stop).InitialKeyboardIndicators
+    } catch {
+        $current = $null
+    }
+    if ("$current" -eq $wanted) {
+        Write-Output "NumLock on at startup: already set"
+        return
+    }
+
+    Write-Output "NumLock on at startup (needs admin; expect a UAC prompt)"
+    $regArgs = @(
+        'add', 'HKEY_USERS\.DEFAULT\Control Panel\Keyboard',
+        '/t', 'REG_SZ', '/f', '/v', 'InitialKeyboardIndicators', '/d', $wanted
+    )
+    $proc = Start-Process -FilePath reg.exe -ArgumentList $regArgs -Verb RunAs -Wait -PassThru
+    if ($proc.ExitCode -ne 0) {
+        Write-Error "reg.exe exited $($proc.ExitCode); NumLock default not set" -ErrorAction Stop
+    }
 }
 
 function DarkThemeUI() {
