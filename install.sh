@@ -74,7 +74,6 @@ if [[ $OS == "GNU/Linux" ]]; then
 
       pipx_ensure poetry
       pipx_ensure pre-commit
-      pipx_ensure ruff
       pipx_ensure compiledb
       pipx_ensure uv
       pre-commit install
