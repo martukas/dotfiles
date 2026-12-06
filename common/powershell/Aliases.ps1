@@ -48,7 +48,7 @@ function upd
 {
     if ($IsWindows)
     {
-        winget upgrade --all $args
+        winget upgrade --all --include-unknown $args
     }
     else
     {
