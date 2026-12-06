@@ -355,6 +355,11 @@ function claude_plugins() {
   python3 ../common/claude/apply-settings.py plugins
 }
 
+# "<name> <source>" per line, from the same shared file as the plugin list
+function claude_marketplaces() {
+  python3 ../common/claude/apply-settings.py marketplaces
+}
+
 # claude may come from npm under nvm rather than the native installer
 function load_nvm() {
   export NVM_DIR="$HOME/.nvm"
@@ -392,13 +397,8 @@ function install_claude() {
   command -v claude >/dev/null 2>&1 || install_claude_code
   python3 ../common/claude/apply-settings.py apply
 
-  # The binary and the durable settings install unattended. Plugins cannot: they come from a
-  # marketplace, and no marketplace is configured until Claude Code has been signed in, which
-  # is interactive and can only happen after the binary exists. So install what can be
-  # installed and say plainly what is left, instead of failing with a marketplace error that
-  # points at the wrong thing.
-  local plugins markets p wanted
-  local missing=() ready=() blocked=()
+  local plugins markets p wanted name source
+  local missing=()
   plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
   mapfile -t wanted < <(claude_plugins)
   for p in "${wanted[@]}"; do
@@ -410,29 +410,22 @@ function install_claude() {
     return $SUCCESS
   fi
 
+  # A plugin can only be installed from a registered marketplace. A fresh machine has only
+  # the built-in directory, and writing extraKnownMarketplaces into settings.json by hand
+  # does not register one: "marketplace add" is what clones the catalogue, and it records
+  # that settings key itself. No sign-in is involved; both the add and the plugin install
+  # were verified to succeed while signed out.
   markets=$(claude plugin marketplace list 2>/dev/null) || markets=""
-  for p in "${missing[@]}"; do
-    if grep -qF "${p##*@}" <<<"$markets"; then
-      ready+=("$p")
-    else
-      blocked+=("$p")
+  while read -r name source; do
+    if [ -n "$name" ] && ! grep -qF "$name" <<<"$markets"; then
+      echo "Registering plugin marketplace $name ($source)"
+      claude plugin marketplace add "$source" || true
     fi
+  done < <(claude_marketplaces)
+
+  for p in "${missing[@]}"; do
+    claude plugin install "$p" --scope user
   done
-
-  if [ ${#ready[@]} -gt 0 ]; then
-    # a configured marketplace can still be out of date
-    claude plugin marketplace update || true
-    for p in "${ready[@]}"; do
-      claude plugin install "$p" --scope user
-    done
-  fi
-
-  if [ ${#blocked[@]} -gt 0 ]; then
-    echo
-    echo "Not installed yet: ${blocked[*]}"
-    echo "Their marketplace is not configured on this machine, which only happens once Claude"
-    echo "Code has been signed in. Run 'claude', sign in, then install this package again."
-  fi
 }
 
 # Script will run in its own path no matter where it's called from.

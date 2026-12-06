@@ -6,6 +6,10 @@
                             writes itself) is left as it is
   apply-settings.py plugins print the plugin ids from enabledPlugins, one per line, so the installers do not
                             each carry their own copy of the list
+  apply-settings.py marketplaces
+                            print "<name> <source>" per line from marketplaces.json. A plugin can only be
+                            installed from a registered marketplace, and registering one needs its source,
+                            which the plugin id does not carry.
 
 Nested objects merge key by key, so e.g. other entries in enabledPlugins survive.
 """
@@ -17,6 +21,7 @@ import tempfile
 from pathlib import Path
 
 DURABLE = Path(__file__).resolve().parent / "settings.json"
+MARKETPLACES = Path(__file__).resolve().parent / "marketplaces.json"
 TARGET = Path.home() / ".claude" / "settings.json"
 
 
@@ -41,7 +46,7 @@ def merge(want: dict, have: dict) -> dict:
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "apply", "plugins"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "apply", "plugins", "marketplaces"):
         print(__doc__, file=sys.stderr)
         return 2
     want = json.loads(DURABLE.read_text())
@@ -51,6 +56,14 @@ def main() -> int:
     if sys.argv[1] == "plugins":
         for plugin in sorted(want.get("enabledPlugins", {})):
             print(plugin)
+        return 0
+
+    # kept beside the plugin list rather than in settings.json: Claude Code records a
+    # marketplace there itself once registered, but writing that key by hand does not
+    # register it, so this is input for the installers, not a durable setting
+    if sys.argv[1] == "marketplaces":
+        for name, source in sorted(json.loads(MARKETPLACES.read_text()).items()):
+            print(f"{name} {source}")
         return 0
 
     have = json.loads(TARGET.read_text()) if TARGET.exists() else {}
