@@ -105,23 +105,41 @@ function PipxEnsure() {
     }
 }
 
-# pipx and the Claude native installer both drop binaries here, and both decide whether to
-# add it to the persistent PATH by inspecting the PATH they inherit. Prepending it for this
-# session alone makes them report "already in PATH" and skip persisting it, so nothing is
-# found in a new terminal: observed on a second machine, where Claude Code installed into
-# ~/.local/bin and then was not recognised anywhere. Persist it first, then prepend so this
-# session can use what it installs (mirrors the PATH export in install.sh).
-$localBin = Join-Path $HOME '.local' 'bin'
-$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-if (-not $userPath) {
-    $userPath = ""
+# Re-read this session's PATH from the persisted machine and user values, so that tools an
+# installer has just added become resolvable here.
+#
+# Deliberately read-only. Writing PATH back with SetEnvironmentVariable(..., 'User') would
+# rewrite HKCU\Environment\Path as REG_SZ: the matching Get expands %VAR% references before
+# returning them, so %NVM_HOME% and %NVM_SYMLINK% would be baked to whatever they point at
+# today, and switching Node version with nvm would silently stop affecting PATH.
+#
+# And nothing here should prepend a directory ahead of these tools either. pipx's ensurepath
+# and the Claude native installer both decide whether to persist ~/.local/bin by inspecting
+# the PATH they inherit, so a session-only prepend makes them report "already in PATH" and
+# skip persisting it. That is how Claude Code came to be installed on a second machine and
+# not recognised in any terminal.
+# Additive: appends persisted entries this session is missing, rather than replacing the
+# session PATH, which would drop whatever the calling shell had added for itself.
+function RefreshPath() {
+    $persisted = @(
+        [Environment]::GetEnvironmentVariable('Path', 'Machine')
+        [Environment]::GetEnvironmentVariable('Path', 'User')
+    ) -join ';'
+
+    # the registry stores some entries with a trailing separator and the session's copy
+    # of the same entry without, so compare them trimmed to avoid appending duplicates
+    $have = @($env:Path -split ';' | Where-Object { $_ } |
+        ForEach-Object { $_.TrimEnd('\') })
+    foreach ($entry in ($persisted -split ';' | Where-Object { $_ })) {
+        $trimmed = $entry.TrimEnd('\')
+        if ($have -notcontains $trimmed) {
+            $env:Path = $env:Path.TrimEnd(';') + ';' + $entry
+            $have += $trimmed
+        }
+    }
 }
-if (($userPath -split ';' | Where-Object { $_ }) -notcontains $localBin) {
-    Write-Output "Adding $localBin to your persistent PATH"
-    $joined = if ($userPath) { $userPath.TrimEnd(';') + ';' + $localBin } else { $localBin }
-    [Environment]::SetEnvironmentVariable('Path', $joined, 'User')
-}
-$env:Path = "$localBin;$env:Path"
+
+RefreshPath
 
 # install.sh matches on the first character, so "yes" works there. Match the same way, and
 # keep the stages in the same order, so the two installers read as counterparts.
@@ -149,6 +167,11 @@ if (AskYes "[Windows] Install base tools (pipx + poetry, pre-commit, uv)?") {
     # stays off PATH; everything below invokes python -m pipx.
     python -m pip install --user --upgrade --no-warn-script-location pipx
     python -m pipx ensurepath
+
+    # ensurepath has just persisted ~/.local/bin; pick it up so pre-commit install below,
+    # and uv in the superpack stage, resolve in this session
+    RefreshPath
+
     PipxEnsure poetry
     PipxEnsure pre-commit
     PipxEnsure uv
