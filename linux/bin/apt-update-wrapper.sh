@@ -69,12 +69,14 @@ elif [ "$1" == "a" ]; then
   sudo apt autoremove -y
   sudo apt autoclean -y
 
-  sudo snap refresh
-  # shellcheck disable=SC2162
-  LANG=en_US.UTF-8 snap list --all | awk '/disabled/{print $1, $3}' \
-    | while read snapname revision; do
-      sudo snap remove "$snapname" --revision="$revision"
-    done
+  if command -v snap >/dev/null 2>&1; then
+    sudo snap refresh
+    # shellcheck disable=SC2162
+    LANG=en_US.UTF-8 snap list --all | awk '/disabled/{print $1, $3}' \
+      | while read snapname revision; do
+        sudo snap remove "$snapname" --revision="$revision"
+      done
+  fi
 
   if command -v flatpak >/dev/null 2>&1; then
     flatpak update -y
