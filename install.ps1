@@ -108,19 +108,23 @@ function PipxEnsure() {
 # pipx drops its apps here; make them resolvable in this session (mirrors install.sh)
 $env:Path = "$HOME\.local\bin;$env:Path"
 
+# install.sh matches on the first character, so "yes" works there. Match the same way, and
+# keep the stages in the same order, so the two installers read as counterparts.
+function AskYes() {
+    param([string]$Question)
+
+    $answer = Read-Host $Question
+    return $answer -match '^[yY]'
+}
+
 Set-Location $BASEDIR
 
-EnsureDeveloperMode
+if (AskYes "Sync submodules?") {
+    git submodule sync --quiet --recursive
+    git submodule update --init --recursive
+}
 
-git submodule sync --quiet --recursive
-git submodule update --init --recursive
-
-$confirmation = Read-Host "Do you want to run one-time installation scripts?"
-if ($confirmation -eq 'y') {
-    # Configure file exporer, numlock, theme
-    .\windows\packages.ps1 default-modules
-    .\windows\packages.ps1 windows-defaults
-
+if (AskYes "[Windows] Install base tools (pip + pipx)?") {
     # Need pip and pipx for what comes next; pipx then owns the tools themselves
     python -m pip install --upgrade pip
     python -m pip install --user --upgrade pipx
@@ -140,37 +144,49 @@ if ($confirmation -eq 'y') {
             Remove-Item -Recurse -Force $pipxLogs -ErrorAction SilentlyContinue
         }
     }
+}
 
+if (AskYes "[Windows] Run superpack?") {
     Push-Location superpack
     uv sync
     # Runs as the user. superpack raises the entries marked "elevate" in the manifest itself,
     # so nothing it installs into this profile ends up owned by Administrators.
-    # -Wait because dotbot must not run until the package work has finished. This used to be
-    # gated on "press any key" instead, which any buffered keystroke satisfied immediately,
-    # letting the script run to completion while the TUI was still open.
+    # -Wait because the script must not continue until the package work has finished. This
+    # used to be gated on "press any key" instead, which any buffered keystroke satisfied
+    # immediately, letting the script run on while the TUI was still open.
     # Start-Process keeps the .NET working directory, which Push-Location does not change
     Start-Process pwsh -Wait -WindowStyle Maximized -WorkingDirectory $PWD -ArgumentList `
         "-Command & {uv run python .\superpack\superpack.py ..\windows\packages.yml}"
     Pop-Location
 }
 
+if (AskYes "[Windows] Apply Windows defaults (explorer, numlock, theme, PS modules)?") {
+    .\windows\packages.ps1 default-modules
+    .\windows\packages.ps1 windows-defaults
+}
+
 #file associations - notepad++, irfanview
 
-foreach ($PYTHON in ('python', 'python3')) {
-    # Python redirects to Microsoft Store in Windows 10 when not installed
-    if (& { $ErrorActionPreference = "SilentlyContinue"
-            ![string]::IsNullOrEmpty((&$PYTHON -V))
-            $ErrorActionPreference = "Stop" }) {
+if (AskYes "Link dotfiles (dotbot)?") {
+    # only dotbot needs this, so do not demand it from a run that skips linking
+    EnsureDeveloperMode
 
-        Write-Output "Linking dotfiles for general bash use"
-        &$PYTHON $(Join-Path $BASEDIR -ChildPath $DOTBOT_DIR | Join-Path -ChildPath $DOTBOT_BIN) `
-            -d $BASEDIR -c $CONFIG_COMMON $Args
+    foreach ($PYTHON in ('python', 'python3')) {
+        # Python redirects to Microsoft Store in Windows 10 when not installed
+        if (& { $ErrorActionPreference = "SilentlyContinue"
+                ![string]::IsNullOrEmpty((&$PYTHON -V))
+                $ErrorActionPreference = "Stop" }) {
 
-        Write-Output "Linking Windows-specific dotfiles"
-        &$PYTHON $(Join-Path $BASEDIR -ChildPath $DOTBOT_DIR | Join-Path -ChildPath $DOTBOT_BIN) `
-            -d $BASEDIR -c $CONFIG_WINDOWS $Args
+            Write-Output "Linking dotfiles for general bash use"
+            &$PYTHON $(Join-Path $BASEDIR -ChildPath $DOTBOT_DIR | Join-Path -ChildPath $DOTBOT_BIN) `
+                -d $BASEDIR -c $CONFIG_COMMON $Args
 
-        return
+            Write-Output "Linking Windows-specific dotfiles"
+            &$PYTHON $(Join-Path $BASEDIR -ChildPath $DOTBOT_DIR | Join-Path -ChildPath $DOTBOT_BIN) `
+                -d $BASEDIR -c $CONFIG_WINDOWS $Args
+
+            return
+        }
     }
+    Write-Error "Error: Cannot find Python."
 }
-Write-Error "Error: Cannot find Python."
