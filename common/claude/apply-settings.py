@@ -4,6 +4,8 @@
   apply-settings.py check   exit 0 if every durable key already has its value, else list the drift and exit 1
   apply-settings.py apply   merge the durable keys in; every other key (model, effortLevel, anything Claude Code
                             writes itself) is left as it is
+  apply-settings.py plugins print the plugin ids from enabledPlugins, one per line, so the installers do not
+                            each carry their own copy of the list
 
 Nested objects merge key by key, so e.g. other entries in enabledPlugins survive.
 """
@@ -39,10 +41,18 @@ def merge(want: dict, have: dict) -> dict:
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "apply"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "apply", "plugins"):
         print(__doc__, file=sys.stderr)
         return 2
     want = json.loads(DURABLE.read_text())
+
+    # the enabled plugins are already named here, so this file stays the one place the
+    # list lives and both installers read it from here rather than keeping a copy
+    if sys.argv[1] == "plugins":
+        for plugin in sorted(want.get("enabledPlugins", {})):
+            print(plugin)
+        return 0
+
     have = json.loads(TARGET.read_text()) if TARGET.exists() else {}
     diffs = drift(want, have)
 

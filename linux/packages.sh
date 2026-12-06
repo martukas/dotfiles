@@ -348,7 +348,12 @@ function install_claude_code() {
   npm install -g @anthropic-ai/claude-code
 }
 
-CLAUDE_PLUGINS=("superpowers@claude-plugins-official")
+# The plugin list lives in common/claude/settings.json, under enabledPlugins;
+# apply-settings.py prints it so this script and windows/packages.ps1 do not each keep a
+# copy that can drift from the settings actually applied.
+function claude_plugins() {
+  python3 ../common/claude/apply-settings.py plugins
+}
 
 # claude may come from npm under nvm rather than the native installer
 function load_nvm() {
@@ -361,10 +366,11 @@ function load_nvm() {
 # superpack treats any stdout as "installed": diagnostics go to stderr, stdout only on success
 function check_claude_config() {
   load_nvm
-  local ok=$SUCCESS plugins p
+  local ok=$SUCCESS plugins p wanted
   python3 ../common/claude/apply-settings.py check || ok=$FAILURE
   plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
-  for p in "${CLAUDE_PLUGINS[@]}"; do
+  mapfile -t wanted < <(claude_plugins)
+  for p in "${wanted[@]}"; do
     if ! grep -qF "\"$p\"" <<<"$plugins"; then
       echo "plugin missing: $p" >&2
       ok=$FAILURE
@@ -377,9 +383,10 @@ function check_claude_config() {
 function install_claude_config() {
   load_nvm
   python3 ../common/claude/apply-settings.py apply
-  local plugins p
+  local plugins p wanted
   plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
-  for p in "${CLAUDE_PLUGINS[@]}"; do
+  mapfile -t wanted < <(claude_plugins)
+  for p in "${wanted[@]}"; do
     grep -qF "\"$p\"" <<<"$plugins" || claude plugin install "$p" --scope user
   done
 }
