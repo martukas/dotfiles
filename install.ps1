@@ -105,8 +105,23 @@ function PipxEnsure() {
     }
 }
 
-# pipx drops its apps here; make them resolvable in this session (mirrors install.sh)
-$env:Path = "$HOME\.local\bin;$env:Path"
+# pipx and the Claude native installer both drop binaries here, and both decide whether to
+# add it to the persistent PATH by inspecting the PATH they inherit. Prepending it for this
+# session alone makes them report "already in PATH" and skip persisting it, so nothing is
+# found in a new terminal: observed on a second machine, where Claude Code installed into
+# ~/.local/bin and then was not recognised anywhere. Persist it first, then prepend so this
+# session can use what it installs (mirrors the PATH export in install.sh).
+$localBin = Join-Path $HOME '.local' 'bin'
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+if (-not $userPath) {
+    $userPath = ""
+}
+if (($userPath -split ';' | Where-Object { $_ }) -notcontains $localBin) {
+    Write-Output "Adding $localBin to your persistent PATH"
+    $joined = if ($userPath) { $userPath.TrimEnd(';') + ';' + $localBin } else { $localBin }
+    [Environment]::SetEnvironmentVariable('Path', $joined, 'User')
+}
+$env:Path = "$localBin;$env:Path"
 
 # install.sh matches on the first character, so "yes" works there. Match the same way, and
 # keep the stages in the same order, so the two installers read as counterparts.
