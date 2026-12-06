@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Enforce the durable Claude Code settings in common/claude/settings.json on ~/.claude/settings.json.
+"""Enforce the durable Claude Code settings: settings.json on ~/.claude/settings.json, and global-config.json
+on ~/.claude.json, which holds the /config preferences Claude Code keeps outside settings.json (such as
+leftArrowOpensAgents).
 
   apply-settings.py check   exit 0 if every durable key already has its value, else list the drift and exit 1
   apply-settings.py apply   merge the durable keys in; every other key (model, effortLevel, anything Claude Code
@@ -20,9 +22,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-DURABLE = Path(__file__).resolve().parent / "settings.json"
-MARKETPLACES = Path(__file__).resolve().parent / "marketplaces.json"
-TARGET = Path.home() / ".claude" / "settings.json"
+HERE = Path(__file__).resolve().parent
+DURABLE = HERE / "settings.json"
+MARKETPLACES = HERE / "marketplaces.json"
+# (durable keys, file they are enforced on)
+TARGETS = [
+    (DURABLE, Path.home() / ".claude" / "settings.json"),
+    (HERE / "global-config.json", Path.home() / ".claude.json"),
+]
 
 
 def drift(want: dict, have: dict, prefix: str = "") -> list[str]:
@@ -49,7 +56,7 @@ def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] not in ("check", "apply", "plugins", "marketplaces"):
         print(__doc__, file=sys.stderr)
         return 2
-    want = json.loads(DURABLE.read_text())
+    want = json.loads(DURABLE.read_text(encoding="utf-8"))
 
     # the enabled plugins are already named here, so this file stays the one place the
     # list lives and both installers read it from here rather than keeping a copy
@@ -66,26 +73,33 @@ def main() -> int:
             print(f"{name} {source}")
         return 0
 
-    have = json.loads(TARGET.read_text()) if TARGET.exists() else {}
-    diffs = drift(want, have)
+    drifted = False
+    for durable, target in TARGETS:
+        want = json.loads(durable.read_text(encoding="utf-8"))
+        # utf-8 explicitly: ~/.claude.json carries Claude Code's own data, and the Windows default
+        # codec would garble any non-ASCII text in it on the round trip
+        have = json.loads(target.read_text(encoding="utf-8")) if target.exists() else {}
+        diffs = drift(want, have)
+        drifted = drifted or bool(diffs)
 
-    if sys.argv[1] == "check":
+        if sys.argv[1] == "check":
+            for d in diffs:
+                print(f"drift: {target.name}: {d}", file=sys.stderr)
+            continue
+
+        if not diffs:
+            print(f"{target}: durable settings already applied")
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.stem.lstrip('.')}.", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(merge(want, have), f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp, target)
         for d in diffs:
-            print(f"drift: {d}", file=sys.stderr)
-        return 1 if diffs else 0
+            print(f"set {target.name}: {d}")
 
-    if not diffs:
-        print(f"{TARGET}: durable settings already applied")
-        return 0
-    TARGET.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=TARGET.parent, prefix=".settings.", suffix=".json")
-    with os.fdopen(fd, "w") as f:
-        json.dump(merge(want, have), f, indent=2)
-        f.write("\n")
-    os.replace(tmp, TARGET)
-    for d in diffs:
-        print(f"set {d}")
-    return 0
+    return 1 if sys.argv[1] == "check" and drifted else 0
 
 
 if __name__ == "__main__":
