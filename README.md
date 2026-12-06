@@ -54,6 +54,13 @@ For first-time setup:
 These scripts will set up symlinks, command aliases and also run [SuperPack](https://github.com/martukas/superpack) to
 offer you installation of packages appropriate for your system.
 
+Run them from an **ordinary, unelevated shell** - `install.ps1` refuses to start elevated, and the bootstrap step above
+is the only part that wants an Admin PowerShell. Almost everything these scripts install lives in your own profile, and
+files created there by an elevated process end up owned by Administrators, which then locks your own tools out of them.
+The few steps that genuinely need administrator rights ask for it themselves, one UAC prompt at a time: enabling
+Developer Mode so symlinks can be created without elevation, the NumLock default, and any machine-scope package. Each is
+skipped when it is already in place, so a machine that has been set up once will usually see no prompt at all.
+
 ## Routine use
 
 The following aliases have (nearly) identical behaviour in bash and Powershell, Linux and Windows.
