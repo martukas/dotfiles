@@ -193,6 +193,13 @@ function InstallClaude() {
 
     python $CLAUDE_APPLY_SETTINGS apply
 
+    # On a machine where claude has only just been installed, the official marketplace is
+    # configured by name but its catalogue has never been fetched, and plugin install then
+    # fails with "not found in marketplace ... your local copy may be out of date". Running
+    # claude interactively populates it, which is why an established machine never saw this.
+    Write-Output "Updating plugin marketplaces"
+    claude plugin marketplace update
+
     $plugins = ClaudePluginsJson
     foreach ($p in GetClaudePlugins) {
         if (-not $plugins.Contains('"' + $p + '"')) {

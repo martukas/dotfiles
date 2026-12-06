@@ -391,6 +391,11 @@ function install_claude() {
   load_nvm
   command -v claude >/dev/null 2>&1 || install_claude_code
   python3 ../common/claude/apply-settings.py apply
+  # On a machine where claude has only just been installed, the official marketplace is
+  # configured by name but its catalogue has never been fetched, and plugin install then
+  # fails with "not found in marketplace ... your local copy may be out of date". Running
+  # claude interactively populates it, which is why an established machine never saw this.
+  claude plugin marketplace update || true
   local plugins p wanted
   plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
   mapfile -t wanted < <(claude_plugins)
