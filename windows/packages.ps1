@@ -33,8 +33,28 @@ function CreateStartupApp() {
 }
 
 function DefaultModules() {
-    Install-Module -Name posh-git -Scope CurrentUser -Force
-    Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
+    # Unelevated, Install-Module goes through the legacy PowerShellGet stack, which wants to
+    # bootstrap or update the NuGet provider that ships with pwsh under Program Files. That
+    # write needs admin, so it fails with "Administrator rights are required" even with
+    # -Scope CurrentUser and even when the module is already installed. PSResourceGet, which
+    # pwsh 7.4+ ships, does not use that provider at all, so prefer it. Either way, skip
+    # what is already there: PSGallery is untrusted, and a pointless update attempt is what
+    # produced the warning.
+    $modules = @('posh-git', 'PSScriptAnalyzer')
+    $havePSResource = [bool] (Get-Command Install-PSResource -ErrorAction SilentlyContinue)
+
+    foreach ($module in $modules) {
+        if (Get-Module -ListAvailable -Name $module) {
+            Write-Output "$module already installed"
+            continue
+        }
+        Write-Output "Installing $module"
+        if ($havePSResource) {
+            Install-PSResource -Name $module -Scope CurrentUser -TrustRepository
+        } else {
+            Install-Module -Name $module -Scope CurrentUser -Force
+        }
+    }
 }
 
 function ColorizePrompt() {
