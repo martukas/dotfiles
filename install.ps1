@@ -139,10 +139,15 @@ if (AskYes "Sync submodules?") {
     git submodule update --init --recursive
 }
 
-if (AskYes "[Windows] Install base tools (pip + pipx)?") {
-    # Need pip and pipx for what comes next; pipx then owns the tools themselves
-    python -m pip install --upgrade pip
-    python -m pip install --user --upgrade pipx
+if (AskYes "[Windows] Install base tools (pipx + poetry, pre-commit, uv)?") {
+    # pipx owns the tools, but pipx itself has to come from pip: there is no winget package
+    # for it, where Linux gets it from apt. --user keeps it and its dependencies out of the
+    # interpreter's own site-packages, which is what lets this run unelevated. No pip
+    # self-upgrade: unelevated it cannot write Program Files, so it would just plant a
+    # second pip in the user site shadowing the interpreter's own, and nothing here needs a
+    # newer one. --no-warn-script-location because the user scripts directory deliberately
+    # stays off PATH; everything below invokes python -m pipx.
+    python -m pip install --user --upgrade --no-warn-script-location pipx
     python -m pipx ensurepath
     PipxEnsure poetry
     PipxEnsure pre-commit
