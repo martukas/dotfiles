@@ -363,9 +363,16 @@ function load_nvm() {
   return 0
 }
 
-# superpack treats any stdout as "installed": diagnostics go to stderr, stdout only on success
-function check_claude_config() {
+# One entry, not two. superpack has no dependency mechanism and installs one package per
+# button press, so a separate config entry can be installed on a machine with no claude,
+# where applying the settings succeeds and then every plugin install fails. superpack also
+# treats any stdout as "installed", so diagnostics go to stderr and stdout only on success.
+function check_claude() {
   load_nvm
+  if ! command -v claude >/dev/null 2>&1; then
+    echo "claude not installed" >&2
+    return $FAILURE
+  fi
   local ok=$SUCCESS plugins p wanted
   python3 ../common/claude/apply-settings.py check || ok=$FAILURE
   plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
@@ -376,12 +383,13 @@ function check_claude_config() {
       ok=$FAILURE
     fi
   done
-  [ $ok -eq $SUCCESS ] && echo "claude config applied"
+  [ $ok -eq $SUCCESS ] && echo "claude installed and configured"
   return $ok
 }
 
-function install_claude_config() {
+function install_claude() {
   load_nvm
+  command -v claude >/dev/null 2>&1 || install_claude_code
   python3 ../common/claude/apply-settings.py apply
   local plugins p wanted
   plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
@@ -543,27 +551,12 @@ elif [ "$1" == "install-ms-edge" ]; then
   install_ms_edge
   prompt_exit
 
-elif [ "$1" == "check-claude-code" ]; then
-  export NVM_DIR="$HOME/.nvm"
-  # shellcheck disable=SC1091
-  [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
-  if command -v claude >/dev/null 2>&1; then
-    echo "claude present"
-    exit $SUCCESS
-  else
-    exit $FAILURE
-  fi
-
-elif [ "$1" == "install-claude-code" ]; then
-  install_claude_code
-  prompt_exit
-
-elif [ "$1" == "check-claude-config" ]; then
-  check_claude_config
+elif [ "$1" == "check-claude" ]; then
+  check_claude
   exit $?
 
-elif [ "$1" == "install-claude-config" ]; then
-  install_claude_config
+elif [ "$1" == "install-claude" ]; then
+  install_claude
   prompt_exit
 
 elif [ "$1" == "check-ubuntu-pro" ]; then

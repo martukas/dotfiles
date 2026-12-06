@@ -22,16 +22,11 @@
       category: dev
       check: "../linux/packages.sh check-nvm"
       install: "../linux/packages.sh install-nvm"
-    - id: claude-code
-      descr: Claude Code CLI (Anthropic)
+    - id: claude
+      descr: Claude Code CLI, durable settings and plugins
       category: dev
-      check: "../linux/packages.sh check-claude-code"
-      install: "../linux/packages.sh install-claude-code"
-    - id: claude-config
-      descr: Claude Code durable settings + plugins (common/claude/settings.json)
-      category: dev
-      check: "../linux/packages.sh check-claude-config"
-      install: "../linux/packages.sh install-claude-config"
+      check: "../linux/packages.sh check-claude"
+      install: "../linux/packages.sh install-claude"
     - id: platformio
       descr: PlatformIO embedded toolchain
       category: dev

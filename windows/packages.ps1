@@ -140,32 +140,22 @@ function ClaudePluginsJson() {
     return ""
 }
 
-function CheckClaudeCode() {
-    # superpack reads any stdout as "installed", so print only on success
-    if (Get-Command claude -ErrorAction SilentlyContinue) {
-        Write-Output "claude present"
-    }
-}
-
-function InstallClaudeCode() {
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '')]
-    param()
-
-    # The native installer is the documented route on Windows and keeps itself updated in
-    # the background. The winget package does not auto-update, and its upgrade fails while
-    # Claude Code is running because Windows locks the executable. The native installer
-    # needs no elevation and installs into ~/.local/bin, already on PATH via install.ps1.
-    Write-Output "Installing Claude Code with the native installer"
-    Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
-}
-
-function CheckClaudeConfig() {
-    # Mirrors check_claude_config in linux/packages.sh: diagnostics to stderr, stdout only
-    # on success. apply-settings.py exits non-zero on drift, which is information here and
-    # not a failure, so native exit codes must not become terminating errors.
+function CheckClaude() {
+    # One entry, not two. superpack has no dependency mechanism and installs one package per
+    # button press, so a separate config entry can be installed on a machine with no claude,
+    # where applying the settings succeeds and then every plugin install fails. Mirrors
+    # check_claude in linux/packages.sh: diagnostics to stderr, stdout only on success,
+    # since superpack reads any stdout as "installed". apply-settings.py exits non-zero on
+    # drift, which is information here and not a failure, so native exit codes must not
+    # become terminating errors.
     $PSNativeCommandUseErrorActionPreference = $false
-    $ok = $true
 
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+        [Console]::Error.WriteLine("claude not installed")
+        return
+    }
+
+    $ok = $true
     python $CLAUDE_APPLY_SETTINGS check
     if ($LASTEXITCODE -ne 0) {
         $ok = $false
@@ -180,12 +170,29 @@ function CheckClaudeConfig() {
     }
 
     if ($ok) {
-        Write-Output "claude config applied"
+        Write-Output "claude installed and configured"
     }
 }
 
-function InstallClaudeConfig() {
+function InstallClaude() {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '')]
+    param()
+
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+        # The native installer is the documented route on Windows and keeps itself updated
+        # in the background. The winget package does not auto-update, and its upgrade fails
+        # while Claude Code is running because Windows locks the executable. It needs no
+        # elevation and installs into ~/.local/bin.
+        Write-Output "Installing Claude Code with the native installer"
+        Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
+
+        # install.ps1 puts that directory on PATH, but this process started before the
+        # installer ran, so the plugin steps below would not find claude without this
+        $env:Path = (Join-Path $HOME '.local' 'bin') + [IO.Path]::PathSeparator + $env:Path
+    }
+
     python $CLAUDE_APPLY_SETTINGS apply
+
     $plugins = ClaudePluginsJson
     foreach ($p in GetClaudePlugins) {
         if (-not $plugins.Contains('"' + $p + '"')) {
@@ -234,20 +241,12 @@ Switch ($request)
         ColorizePrompt
         Exit $SUCCESS
     }
-    {$_ -match '^check-claude-code$'} {
-        CheckClaudeCode
+    {$_ -match '^check-claude$'} {
+        CheckClaude
         Exit $SUCCESS
     }
-    {$_ -match '^install-claude-code$'} {
-        InstallClaudeCode
-        Exit $SUCCESS
-    }
-    {$_ -match '^check-claude-config$'} {
-        CheckClaudeConfig
-        Exit $SUCCESS
-    }
-    {$_ -match '^install-claude-config$'} {
-        InstallClaudeConfig
+    {$_ -match '^install-claude$'} {
+        InstallClaude
         Exit $SUCCESS
     }
     default {

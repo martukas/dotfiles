@@ -7,16 +7,11 @@
       category: dev-admin
       check: winget list -q JanDeDobbeleer.OhMyPosh | findstr 'JanDeDobbeleer.OhMyPosh'
       install: "..\\windows\\packages.ps1 colorize"
-    - id: claude-code
-      descr: Claude Code CLI (Anthropic)
+    - id: claude
+      descr: Claude Code CLI, durable settings and plugins
       category: dev-admin
-      check: "..\\windows\\packages.ps1 check-claude-code"
-      install: "..\\windows\\packages.ps1 install-claude-code"
-    - id: claude-config
-      descr: Claude Code durable settings + plugins (common/claude/settings.json)
-      category: dev-admin
-      check: "..\\windows\\packages.ps1 check-claude-config"
-      install: "..\\windows\\packages.ps1 install-claude-config"
+      check: "..\\windows\\packages.ps1 check-claude"
+      install: "..\\windows\\packages.ps1 install-claude"
     - id: dummy
       descr: Dummy test package
       category: xtras
