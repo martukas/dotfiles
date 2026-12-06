@@ -168,8 +168,23 @@ if (AskYes "[Windows] Install base tools (pipx + poetry, pre-commit, uv)?") {
     python -m pip install --user --upgrade --no-warn-script-location pipx
     python -m pipx ensurepath
 
-    # ensurepath has just persisted ~/.local/bin; pick it up so pre-commit install below,
-    # and uv in the superpack stage, resolve in this session
+    # Verify rather than trust. ensurepath decides by looking at os.environ['PATH'], so
+    # anything that has put the directory into this session's PATH makes it report "already
+    # in PATH" and persist nothing - which is how a machine ended up with Claude installed
+    # and unreachable from any new terminal. Check the registry, which is what a new terminal
+    # actually reads, and if the directory is missing let pipx write it with --force.
+    # --force is not the default because userpath prepends unconditionally with no dedupe,
+    # so forcing on every run would grow PATH without limit.
+    $localBin = Join-Path $HOME '.local' 'bin'
+    $persisted = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';' |
+        ForEach-Object { $_.TrimEnd('') }
+    if ($persisted -notcontains $localBin.TrimEnd('')) {
+        Write-Output "$localBin is not in the persisted PATH; forcing pipx to add it"
+        python -m pipx ensurepath --force
+    }
+
+    # pick up whatever was just persisted, so pre-commit install below and uv in the
+    # superpack stage resolve in this session
     RefreshPath
 
     PipxEnsure poetry
