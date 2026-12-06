@@ -101,6 +101,80 @@ function Install-KeepassDarkTheme() {
     Pop-Location
 }
 
+# Claude Code is the OS-agnostic part of this repo: the durable settings, the plugin list
+# and the CLAUDE.md / skills symlinks are all shared with Linux, and only the install route
+# differs. Paths resolve from this script's own location, because superpack invokes it with
+# superpack's working directory, not the repo root.
+$CLAUDE_APPLY_SETTINGS = Join-Path (Split-Path $PSScriptRoot -Parent) 'common' 'claude' 'apply-settings.py'
+
+function GetClaudePlugins() {
+    # single source: the enabledPlugins keys in common/claude/settings.json
+    return @(python $CLAUDE_APPLY_SETTINGS plugins)
+}
+
+function ClaudePluginsJson() {
+    # empty when claude is absent, so callers can report rather than blow up
+    if (Get-Command claude -ErrorAction SilentlyContinue) {
+        return (claude plugin list --json 2>$null | Out-String)
+    }
+    return ""
+}
+
+function CheckClaudeCode() {
+    # superpack reads any stdout as "installed", so print only on success
+    if (Get-Command claude -ErrorAction SilentlyContinue) {
+        Write-Output "claude present"
+    }
+}
+
+function InstallClaudeCode() {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '')]
+    param()
+
+    # The native installer is the documented route on Windows and keeps itself updated in
+    # the background. The winget package does not auto-update, and its upgrade fails while
+    # Claude Code is running because Windows locks the executable. The native installer
+    # needs no elevation and installs into ~/.local/bin, already on PATH via install.ps1.
+    Write-Output "Installing Claude Code with the native installer"
+    Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
+}
+
+function CheckClaudeConfig() {
+    # Mirrors check_claude_config in linux/packages.sh: diagnostics to stderr, stdout only
+    # on success. apply-settings.py exits non-zero on drift, which is information here and
+    # not a failure, so native exit codes must not become terminating errors.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $ok = $true
+
+    python $CLAUDE_APPLY_SETTINGS check
+    if ($LASTEXITCODE -ne 0) {
+        $ok = $false
+    }
+
+    $plugins = ClaudePluginsJson
+    foreach ($p in GetClaudePlugins) {
+        if (-not $plugins.Contains('"' + $p + '"')) {
+            [Console]::Error.WriteLine("plugin missing: $p")
+            $ok = $false
+        }
+    }
+
+    if ($ok) {
+        Write-Output "claude config applied"
+    }
+}
+
+function InstallClaudeConfig() {
+    python $CLAUDE_APPLY_SETTINGS apply
+    $plugins = ClaudePluginsJson
+    foreach ($p in GetClaudePlugins) {
+        if (-not $plugins.Contains('"' + $p + '"')) {
+            Write-Output "Installing Claude plugin $p"
+            claude plugin install $p --scope user
+        }
+    }
+}
+
 $request=$args[0]
 
 Switch ($request)
@@ -138,6 +212,22 @@ Switch ($request)
     }
     {$_ -match 'colorize'} {
         ColorizePrompt
+        Exit $SUCCESS
+    }
+    {$_ -match '^check-claude-code$'} {
+        CheckClaudeCode
+        Exit $SUCCESS
+    }
+    {$_ -match '^install-claude-code$'} {
+        InstallClaudeCode
+        Exit $SUCCESS
+    }
+    {$_ -match '^check-claude-config$'} {
+        CheckClaudeConfig
+        Exit $SUCCESS
+    }
+    {$_ -match '^install-claude-config$'} {
+        InstallClaudeConfig
         Exit $SUCCESS
     }
     default {
