@@ -145,13 +145,13 @@ if ($confirmation -eq 'y') {
     uv sync
     # Runs as the user. superpack raises the entries marked "elevate" in the manifest itself,
     # so nothing it installs into this profile ends up owned by Administrators.
+    # -Wait because dotbot must not run until the package work has finished. This used to be
+    # gated on "press any key" instead, which any buffered keystroke satisfied immediately,
+    # letting the script run to completion while the TUI was still open.
     # Start-Process keeps the .NET working directory, which Push-Location does not change
-    Start-Process pwsh -WindowStyle Maximized -WorkingDirectory $PWD -ArgumentList `
+    Start-Process pwsh -Wait -WindowStyle Maximized -WorkingDirectory $PWD -ArgumentList `
         "-Command & {uv run python .\superpack\superpack.py ..\windows\packages.yml}"
     Pop-Location
-
-    Write-Output 'Press any key to continue with dotbot config...';
-    $null = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown');
 }
 
 #file associations - notepad++, irfanview
