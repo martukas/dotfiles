@@ -140,6 +140,17 @@ function ClaudePluginsJson() {
     return ""
 }
 
+function ClaudeMarketplaces() {
+    # A plugin can only be installed from a marketplace that is configured, and none are
+    # until Claude Code has been signed in: a machine where it has just been installed
+    # reports "Configured marketplaces:" with nothing under it, and plugin install then
+    # fails with a misleading "not found in marketplace" error.
+    if (Get-Command claude -ErrorAction SilentlyContinue) {
+        return (claude plugin marketplace list 2>$null | Out-String)
+    }
+    return ""
+}
+
 function CheckClaude() {
     # One entry, not two. superpack has no dependency mechanism and installs one package per
     # button press, so a separate config entry can be installed on a machine with no claude,
@@ -193,19 +204,36 @@ function InstallClaude() {
 
     python $CLAUDE_APPLY_SETTINGS apply
 
-    # On a machine where claude has only just been installed, the official marketplace is
-    # configured by name but its catalogue has never been fetched, and plugin install then
-    # fails with "not found in marketplace ... your local copy may be out of date". Running
-    # claude interactively populates it, which is why an established machine never saw this.
-    Write-Output "Updating plugin marketplaces"
-    claude plugin marketplace update
-
+    # The binary and the durable settings install unattended. Plugins cannot: they come from
+    # a marketplace, and no marketplace is configured until Claude Code has been signed in,
+    # which is interactive and can only happen after the binary exists. So install what can
+    # be installed, and say plainly what is left rather than failing obscurely.
     $plugins = ClaudePluginsJson
-    foreach ($p in GetClaudePlugins) {
-        if (-not $plugins.Contains('"' + $p + '"')) {
+    $missing = @(GetClaudePlugins | Where-Object { -not $plugins.Contains('"' + $_ + '"') })
+    if (-not $missing) {
+        return
+    }
+
+    $markets = ClaudeMarketplaces
+    $ready = @($missing | Where-Object { $markets.Contains(($_ -split '@')[-1]) })
+    $blocked = @($missing | Where-Object { -not $markets.Contains(($_ -split '@')[-1]) })
+
+    if ($ready) {
+        # refresh the catalogue first: a configured marketplace can still be out of date
+        Write-Output "Updating plugin marketplaces"
+        claude plugin marketplace update
+        foreach ($p in $ready) {
             Write-Output "Installing Claude plugin $p"
             claude plugin install $p --scope user
         }
+    }
+
+    if ($blocked) {
+        Write-Output ""
+        Write-Output "Not installed yet: $($blocked -join ', ')"
+        Write-Output "Their marketplace is not configured on this machine, which only happens once"
+        Write-Output "Claude Code has been signed in. Run 'claude', sign in, then install this"
+        Write-Output "package again and the plugins will go in."
     }
 }
 

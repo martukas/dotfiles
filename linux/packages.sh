@@ -391,17 +391,48 @@ function install_claude() {
   load_nvm
   command -v claude >/dev/null 2>&1 || install_claude_code
   python3 ../common/claude/apply-settings.py apply
-  # On a machine where claude has only just been installed, the official marketplace is
-  # configured by name but its catalogue has never been fetched, and plugin install then
-  # fails with "not found in marketplace ... your local copy may be out of date". Running
-  # claude interactively populates it, which is why an established machine never saw this.
-  claude plugin marketplace update || true
-  local plugins p wanted
+
+  # The binary and the durable settings install unattended. Plugins cannot: they come from a
+  # marketplace, and no marketplace is configured until Claude Code has been signed in, which
+  # is interactive and can only happen after the binary exists. So install what can be
+  # installed and say plainly what is left, instead of failing with a marketplace error that
+  # points at the wrong thing.
+  local plugins markets p wanted
+  local missing=() ready=() blocked=()
   plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
   mapfile -t wanted < <(claude_plugins)
   for p in "${wanted[@]}"; do
-    grep -qF "\"$p\"" <<<"$plugins" || claude plugin install "$p" --scope user
+    if ! grep -qF "\"$p\"" <<<"$plugins"; then
+      missing+=("$p")
+    fi
   done
+  if [ ${#missing[@]} -eq 0 ]; then
+    return $SUCCESS
+  fi
+
+  markets=$(claude plugin marketplace list 2>/dev/null) || markets=""
+  for p in "${missing[@]}"; do
+    if grep -qF "${p##*@}" <<<"$markets"; then
+      ready+=("$p")
+    else
+      blocked+=("$p")
+    fi
+  done
+
+  if [ ${#ready[@]} -gt 0 ]; then
+    # a configured marketplace can still be out of date
+    claude plugin marketplace update || true
+    for p in "${ready[@]}"; do
+      claude plugin install "$p" --scope user
+    done
+  fi
+
+  if [ ${#blocked[@]} -gt 0 ]; then
+    echo
+    echo "Not installed yet: ${blocked[*]}"
+    echo "Their marketplace is not configured on this machine, which only happens once Claude"
+    echo "Code has been signed in. Run 'claude', sign in, then install this package again."
+  fi
 }
 
 # Script will run in its own path no matter where it's called from.
