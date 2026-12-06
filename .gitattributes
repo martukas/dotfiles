@@ -1,0 +1,12 @@
+# The repository stores LF for everything; core.autocrlf was converting on checkout and
+# back again on commit, which left the working tree CRLF. That is invisible in diffs but
+# it makes pre-commit's remove-crlf hook fire on files it had just re-checked-out during
+# its own stash/restore, aborting the commit until a second attempt. Keep the working
+# tree LF instead. Files that Windows apps rewrite (ConEmu.xml, flameshot.ini) still come
+# back as CRLF when those apps save them; text=auto normalises that away on commit.
+* text=auto eol=lf
+
+# Batch files are parsed line by line by cmd.exe and need CRLF. None are tracked today;
+# this is here so adding one later does not silently break it.
+*.bat text eol=crlf
+*.cmd text eol=crlf
