@@ -169,7 +169,7 @@ panel:
       square-icons: true
       size-max: 22
       symbolic-icons: true
-      icon-size: 0
+      icon-size: 24
     notification-plugin: {}
     indicator:
       square-icons: true
@@ -180,16 +180,16 @@ panel:
       digital-time-format: "%d %b, %H:%M"
       digital-layout: 3
       tooltip-format: "%x"
-      digital-time-font: Sans 10
+      digital-time-font: Sans 12
     xkb: {}
     clock-ref-2:
       digital-date-format: "%d %b %Y"
       digital-layout: 3
-      digital-time-font: Sans 10
+      digital-time-font: Sans 12
     clock-ref-1:
       digital-date-format: "%d %b %Y"
       digital-layout: 3
-      digital-time-font: Sans 10
+      digital-time-font: Sans 12
     weather:
       msl: 100
       cache-max-age: 172800
@@ -214,6 +214,11 @@ panel:
         lines: 1
         show: true
         use-color: false
+appearance:
+  interface-font: Noto Sans 11
+  title-font: Noto Sans Bold 11
+  panel-size: 32
+  panel-icon-size: 24
 power-profiles:
   docked:
     xfce4-power-manager:

@@ -76,6 +76,15 @@ _SHORTCUTS_SECTIONS = [
 ]
 
 
+# Sizes of the desktop's own parts: (YAML key, channel, property, xfconf type). One set serves a 4K
+# laptop panel and a 4K external monitor alike; the clocks' and the tray's sizes are plugin properties.
+_APPEARANCE_PROPS = [
+    ("interface-font", "xsettings", "/Gtk/FontName", "string"),
+    ("title-font", "xfwm4", "/general/title_font", "string"),
+    ("panel-size", _PANEL_CHANNEL, "/panels/panel-1/size", "uint"),
+    ("panel-icon-size", _PANEL_CHANNEL, "/panels/panel-1/icon-size", "uint"),
+]
+
 _XFCONF_XML_DIR = Path.home() / ".config/xfce4/xfconf/xfce-perchannel-xml"
 
 STATE_FILE = Path.home() / ".local/state/df-power-profile"
@@ -241,6 +250,8 @@ def cmd_push():
     push_keyboard_shortcuts(settings)
     print("Pushing panel...")
     push_panel(settings)
+    print("Pushing appearance...")
+    push_appearance(settings)
     print("Pushing power-profile...")
     push_power_profile(settings)
     save_settings(settings)
@@ -255,9 +266,27 @@ def cmd_pull():
     pull_keyboard_shortcuts(settings)
     print("Pulling panel...")
     pull_panel(settings)
+    print("Pulling appearance...")
+    pull_appearance(settings)
     print("Pulling power-profile...")
     pull_power_profile(settings)
     print("Done.")
+
+
+def push_appearance(settings):
+    appearance = {}
+    for key, channel, prop, type_str in _APPEARANCE_PROPS:
+        val, _ = xfconf_get(channel, prop)
+        if val is not None:  # unset means the desktop's default; leave it out
+            appearance[key] = coerce_value(val, type_str)
+    settings["appearance"] = appearance
+
+
+def pull_appearance(settings):
+    appearance = settings.get("appearance", {})
+    for key, channel, prop, type_str in _APPEARANCE_PROPS:
+        if key in appearance:
+            xfconf_set(channel, prop, appearance[key], type_str, create=True)
 
 
 def push_keyboard_layout(settings):
