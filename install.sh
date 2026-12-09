@@ -102,6 +102,11 @@ if [[ $OS == "GNU/Linux" ]]; then
       echo "Setting xfce dark theme"
       xfconf-query -c xsettings -p /Net/ThemeName -s "Greybird-dark"
       gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+      # On XFCE the desktop portal's color-scheme answer comes from the xapp backend, which has its
+      # own key. Snaps and flatpaks read the portal, not the settings above.
+      if grep -qxF org.x.apps.portal <<<"$(gsettings list-schemas)"; then
+        gsettings set org.x.apps.portal color-scheme prefer-dark
+      fi
       gsettings set org.xfce.mousepad.preferences.view color-scheme 'xubuntu_dark'
       echo "Applying xfce settings"
       "$BASEDIR/linux/xfconf.py" pull
