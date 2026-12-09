@@ -13,6 +13,7 @@
     ~/.gdb: "linux/gdb"
     ~/.gdbinit: "linux/gdbinit"
     ~/.gitconfig_linux: "linux/gitconfig_linux"
+    ~/.local/bin/df-backup: "private/linux/df-backup/df-backup"
     ~/.config/powershell/Microsoft.PowerShell_profile.ps1:
       path: common/powershell/profile.ps1
     ~/.config/powershell/blue-owl.omp.json:
