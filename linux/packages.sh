@@ -368,6 +368,19 @@ function load_nvm() {
   return 0
 }
 
+# Voice input, which common/claude/settings.json turns on, can record through ALSA's default
+# capture device. On a PipeWire desktop that device reaches PipeWire only through pipewire-alsa;
+# without it recording fails with "ALSA lib pcm_dsnoop.c ... unable to open slave". A machine
+# without PipeWire (a headless server) has no local microphone for voice input, so it needs
+# nothing.
+function claude_voice_audio_ok() {
+  local status
+  status=$(dpkg-query -W -f='${Status}' pipewire 2>/dev/null) || status=""
+  [ "$status" = "install ok installed" ] || return $SUCCESS
+  status=$(dpkg-query -W -f='${Status}' pipewire-alsa 2>/dev/null) || status=""
+  [ "$status" = "install ok installed" ]
+}
+
 # One entry, not two. superpack has no dependency mechanism and installs one package per
 # button press, so a separate config entry can be installed on a machine with no claude,
 # where applying the settings succeeds and then every plugin install fails. superpack also
@@ -380,6 +393,10 @@ function check_claude() {
   fi
   local ok=$SUCCESS plugins p wanted
   python3 ../common/claude/apply-settings.py check || ok=$FAILURE
+  if ! claude_voice_audio_ok; then
+    echo "voice input will fail: pipewire-alsa missing" >&2
+    ok=$FAILURE
+  fi
   plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
   mapfile -t wanted < <(claude_plugins)
   for p in "${wanted[@]}"; do
@@ -396,6 +413,7 @@ function install_claude() {
   load_nvm
   command -v claude >/dev/null 2>&1 || install_claude_code
   python3 ../common/claude/apply-settings.py apply
+  claude_voice_audio_ok || sudo apt install -y pipewire-alsa
 
   local plugins markets p wanted name source
   local missing=()
