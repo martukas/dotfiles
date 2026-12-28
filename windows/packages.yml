@@ -37,6 +37,15 @@
     - id: DominikReichl.KeePass
       descr: KeePass password manager
       install: "..\\windows\\packages.ps1 install-keepass-plugins"
+    - id: Microsoft.PowerToys
+      descr: PowerToys Windows utilities
+      elevate: false
+    - id: TheDocumentFoundation.LibreOffice
+      descr: LibreOffice office suite
+    - id: Cyanfish.NAPS2
+      descr: NAPS2 document scanning
+    - id: Logitech.OptionsPlus
+      descr: Logitech Options+ mouse and keyboard settings
 - defaults:
     type: winget
     category: dev-admin
@@ -62,6 +71,9 @@
       descr: Nano text editor for terminal
     - id: CoreyButler.NVMforWindows
       descr: Node.js toolchain (nvm)
+    - id: restic.restic
+      descr: restic backup tool
+      elevate: false
 - defaults:
     type: winget
     category: web
@@ -96,8 +108,13 @@
       descr: Spotify desktop client
     - id: Valve.Steam
       descr: Steam games
+    - id: PrismLauncher.PrismLauncher
+      descr: Prism Launcher for Minecraft
+      elevate: false
     - id: PeterPawlowski.foobar2000
       descr: Foobar2000 media player
+    - id: Audacity.Audacity
+      descr: Audacity audio editor
 - defaults:
     type: winget
     category: graphics
