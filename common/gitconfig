@@ -115,6 +115,13 @@
 	process = git-lfs filter-process
 	required = true
 
+# keeps search and file history out of Notepad++'s tracked config.xml; the script is in the private submodule,
+# whose .gitattributes applies this filter
+[filter "npp-config"]
+	clean = sed -f windows/npp-config-clean.sed
+	smudge = cat
+	required = true
+
 # Allow local customizations in the .gitconfig_local file
 [include]
 	path = ~/.gitconfig_private
