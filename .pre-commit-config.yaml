@@ -11,8 +11,11 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-yaml
+      # ConEmu rewrites its own config; reformatting it here only makes it show as modified again
       - id: end-of-file-fixer
+        exclude: ^windows/AppData/ConEmu\.xml$
       - id: trailing-whitespace
+        exclude: ^windows/AppData/ConEmu\.xml$
       - id: check-case-conflict
       - id: check-merge-conflict
       - id: check-symlinks
@@ -20,6 +23,7 @@ repos:
       - id: check-json
       - id: detect-private-key
       - id: fix-byte-order-marker
+        exclude: ^windows/AppData/ConEmu\.xml$
       - id: check-executables-have-shebangs
         exclude: "linux\/config\/autostart\/.*"
       - id: check-added-large-files
@@ -34,6 +38,7 @@ repos:
     rev: v1.5.5
     hooks:
       - id: remove-crlf
+        exclude: ^windows/AppData/ConEmu\.xml$
 
   - repo: https://github.com/hukkin/mdformat
     rev: 0.7.22
