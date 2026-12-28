@@ -181,3 +181,6 @@ up() {
     exit 1
   }
 }
+
+# Claude Code under a separate profile (personal account): own login, settings, history and memory
+alias claude-private='CLAUDE_CONFIG_DIR="$HOME/.claude-private" claude'

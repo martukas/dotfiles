@@ -381,6 +381,54 @@ function claude_voice_audio_ok() {
   [ "$status" = "install ok installed" ]
 }
 
+# Claude Code profiles to keep in sync. The default one (~/.claude, with ~/.claude.json) is the
+# primary everywhere: the work account on a work machine, the personal account on a personal one.
+# A work machine may also hold a secondary personal profile in ~/.claude-private (the claude-private
+# alias), which gets the same durable settings and plugins, but only where that directory exists.
+# "" stands for the default profile.
+CLAUDE_PRIVATE_DIR="$HOME/.claude-private"
+function claude_profiles() {
+  echo ""
+  [ -d "$CLAUDE_PRIVATE_DIR" ] && echo "$CLAUDE_PRIVATE_DIR"
+  return 0
+}
+
+# Run a command against one profile. The default profile must run with CLAUDE_CONFIG_DIR unset,
+# not set to ~/.claude (that would move .claude.json into ~/.claude), and unset explicitly, since
+# install.sh may be launched from inside a claude session that exported it.
+function in_claude_profile() {
+  local dir="$1"
+  shift
+  if [ -z "$dir" ]; then
+    env -u CLAUDE_CONFIG_DIR "$@"
+  else
+    CLAUDE_CONFIG_DIR="$dir" "$@"
+  fi
+}
+
+function claude_profile_name() {
+  [ -z "$1" ] && echo "default profile" || echo "profile $1"
+}
+
+# diagnostics on stderr; non-zero if this profile lacks a durable setting or a plugin
+function check_claude_profile() {
+  local dir="$1" name ok=$SUCCESS plugins p wanted
+  name=$(claude_profile_name "$dir")
+  if ! in_claude_profile "$dir" python3 ../common/claude/apply-settings.py check; then
+    echo "settings drift in $name" >&2
+    ok=$FAILURE
+  fi
+  plugins=$(in_claude_profile "$dir" claude plugin list --json 2>/dev/null) || plugins=""
+  mapfile -t wanted < <(claude_plugins)
+  for p in "${wanted[@]}"; do
+    if ! grep -qF "\"$p\"" <<<"$plugins"; then
+      echo "plugin missing in $name: $p" >&2
+      ok=$FAILURE
+    fi
+  done
+  return $ok
+}
+
 # One entry, not two. superpack has no dependency mechanism and installs one package per
 # button press, so a separate config entry can be installed on a machine with no claude,
 # where applying the settings succeeds and then every plugin install fails. superpack also
@@ -391,33 +439,28 @@ function check_claude() {
     echo "claude not installed" >&2
     return $FAILURE
   fi
-  local ok=$SUCCESS plugins p wanted
-  python3 ../common/claude/apply-settings.py check || ok=$FAILURE
+  local ok=$SUCCESS dir profiles
+  # an array, not "while read": claude inside the loop would consume the loop's stdin
+  mapfile -t profiles < <(claude_profiles)
+  for dir in "${profiles[@]}"; do
+    check_claude_profile "$dir" || ok=$FAILURE
+  done
   if ! claude_voice_audio_ok; then
     echo "voice input will fail: pipewire-alsa missing" >&2
     ok=$FAILURE
   fi
-  plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
-  mapfile -t wanted < <(claude_plugins)
-  for p in "${wanted[@]}"; do
-    if ! grep -qF "\"$p\"" <<<"$plugins"; then
-      echo "plugin missing: $p" >&2
-      ok=$FAILURE
-    fi
-  done
   [ $ok -eq $SUCCESS ] && echo "claude installed and configured"
   return $ok
 }
 
-function install_claude() {
-  load_nvm
-  command -v claude >/dev/null 2>&1 || install_claude_code
-  python3 ../common/claude/apply-settings.py apply
-  claude_voice_audio_ok || sudo apt install -y pipewire-alsa
+function install_claude_profile() {
+  local dir="$1"
+  echo "Configuring Claude Code, $(claude_profile_name "$dir")"
+  in_claude_profile "$dir" python3 ../common/claude/apply-settings.py apply
 
   local plugins markets p wanted name source
   local missing=()
-  plugins=$(claude plugin list --json 2>/dev/null) || plugins=""
+  plugins=$(in_claude_profile "$dir" claude plugin list --json 2>/dev/null) || plugins=""
   mapfile -t wanted < <(claude_plugins)
   for p in "${wanted[@]}"; do
     if ! grep -qF "\"$p\"" <<<"$plugins"; then
@@ -433,16 +476,27 @@ function install_claude() {
   # does not register one: "marketplace add" is what clones the catalogue, and it records
   # that settings key itself. No sign-in is involved; both the add and the plugin install
   # were verified to succeed while signed out.
-  markets=$(claude plugin marketplace list 2>/dev/null) || markets=""
+  markets=$(in_claude_profile "$dir" claude plugin marketplace list 2>/dev/null) || markets=""
   while read -r name source; do
     if [ -n "$name" ] && ! grep -qF "$name" <<<"$markets"; then
       echo "Registering plugin marketplace $name ($source)"
-      claude plugin marketplace add "$source" || true
+      in_claude_profile "$dir" claude plugin marketplace add "$source" || true
     fi
   done < <(claude_marketplaces)
 
   for p in "${missing[@]}"; do
-    claude plugin install "$p" --scope user
+    in_claude_profile "$dir" claude plugin install "$p" --scope user
+  done
+}
+
+function install_claude() {
+  load_nvm
+  command -v claude >/dev/null 2>&1 || install_claude_code
+  claude_voice_audio_ok || sudo apt install -y pipewire-alsa
+  local dir profiles
+  mapfile -t profiles < <(claude_profiles)
+  for dir in "${profiles[@]}"; do
+    install_claude_profile "$dir"
   done
 }
 

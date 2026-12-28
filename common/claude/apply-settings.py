@@ -25,10 +25,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DURABLE = HERE / "settings.json"
 MARKETPLACES = HERE / "marketplaces.json"
+# Under CLAUDE_CONFIG_DIR (a second profile, e.g. a personal account in ~/.claude-private) Claude Code
+# keeps both settings.json and .claude.json inside that directory; by default .claude.json sits in $HOME.
+_config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
 # (durable keys, file they are enforced on)
 TARGETS = [
-    (DURABLE, Path.home() / ".claude" / "settings.json"),
-    (HERE / "global-config.json", Path.home() / ".claude.json"),
+    (DURABLE, (Path(_config_dir).expanduser() if _config_dir else Path.home() / ".claude") / "settings.json"),
+    (
+        HERE / "global-config.json",
+        Path(_config_dir).expanduser() / ".claude.json" if _config_dir else Path.home() / ".claude.json",
+    ),
 ]
 
 
