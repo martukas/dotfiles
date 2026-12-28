@@ -16,5 +16,18 @@
   "cleanupPeriodDays": 3650,
   "env": {
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1000000"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "grep -q '\"session_title\"' || { d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && d=${d%/.git} && printf '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"sessionTitle\":\"%s\"}}' \"${d##*/}\"; }; exit 0"
+          }
+        ]
+      }
+    ]
   }
 }
