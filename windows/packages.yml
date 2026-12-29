@@ -71,6 +71,8 @@
       descr: Nano text editor for terminal
     - id: CoreyButler.NVMforWindows
       descr: Node.js toolchain (nvm)
+    - id: GitHub.cli
+      descr: GitHub CLI
     - id: restic.restic
       descr: restic backup tool
       elevate: false
